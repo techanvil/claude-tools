@@ -1,0 +1,114 @@
+#!/usr/bin/env node
+// git land <name>: merges a worktree from .claude/worktrees/ into the current branch, then removes it and its branch.
+// If a Claude session is still open in it, offers to stop that first. Everything is checked before anything changes.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
+import { createInterface } from 'node:readline';
+
+delete process.env.GIT_DIR; // Git can set this for aliases, and it would win over the folder we ask about.
+
+const read = (cmd, ...args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const works = (cmd, ...args) => spawnSync(cmd, args, { stdio: 'ignore' }).status === 0;
+const run = (cmd, ...args) => spawnSync(cmd, args, { stdio: ['ignore', 'inherit', 'inherit'] }).status === 0;
+const fail = (message) => {
+  console.error(message);
+  process.exit(1);
+};
+
+const name = process.argv[2];
+if (!name) fail('Usage: git land <worktree name>');
+if (resolve(read('git', 'rev-parse', '--git-dir')) !== resolve(read('git', 'rev-parse', '--git-common-dir')))
+  fail('This is a worktree. Go to the main checkout first (cdw), then land it from there.');
+
+const branch = `worktree-${name}`;
+const folder = `.claude/worktrees/${name}`;
+if (!works('git', 'rev-parse', '--verify', `refs/heads/${branch}`))
+  fail(
+    `There's no branch called ${branch}. If it was deleted along with its session, what was committed\n` +
+      'can usually still be found with: git fsck --no-reflogs --lost-found',
+  );
+
+// The folder can be gone already, if its session was deleted, with the branch still to merge.
+const hasFolder = existsSync(folder);
+if (hasFolder) {
+  const changes = read('git', '-C', folder, 'status', '--short');
+  if (changes) fail(`${name} has changes that aren't committed, so nothing was merged:\n${changes}`);
+  await closeSessions();
+  const reason = lockReason();
+  if (reason !== null) fail(`${name} is locked, so nothing was merged${reason && `: ${reason}`}\nTo unlock it: git worktree unlock ${folder}`);
+}
+
+if (!run('git', 'merge', branch)) fail(`The merge didn't finish, so ${name} has been left as it is.`);
+if (hasFolder && !run('git', 'worktree', 'remove', folder)) fail(`${branch} is merged, but its folder is still there.`);
+if (!run('git', 'branch', '-d', branch)) process.exit(1);
+console.log(`Landed ${name}.`);
+
+/** Why the worktree is locked, or null if it isn't. */
+function lockReason() {
+  const file = resolve(folder, read('git', '-C', folder, 'rev-parse', '--git-dir'), 'locked');
+  return existsSync(file) ? readFileSync(file, 'utf8').trim() : null;
+}
+
+/** The process holding the lock, if Claude locked it. */
+function lockPid() {
+  return Number(lockReason()?.match(/^claude .*\(pid (\d+)/)?.[1]) || null;
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM';
+  }
+}
+
+/** The Claude sessions open in the worktree. None if there's no `claude` to ask, which leaves the lock to go by. */
+function openSessions() {
+  let all;
+  try {
+    all = JSON.parse(read('claude', 'agents', '--json'));
+  } catch {
+    return [];
+  }
+  const root = realpathSync(folder);
+  return all.filter(({ cwd, pid }) => cwd === root || cwd?.startsWith(root + sep) || (pid && pid === lockPid()));
+}
+
+async function closeSessions() {
+  const sessions = openSessions();
+  const label = (s) => `"${s.name ?? s.id ?? s.sessionId}"`;
+  const typed = sessions.find((s) => s.kind !== 'background' || !s.id);
+  if (typed) fail(`The Claude session ${label(typed)} is open in ${name} in a terminal. Exit it, keeping the worktree, then try again.`);
+
+  for (const s of sessions) {
+    console.log(`The Claude session ${label(s)} is still open in ${name}${s.status === 'busy' ? ', and is BUSY WORKING' : ''}.`);
+  }
+  if (sessions.length) {
+    if (!(await confirm(`Stop ${sessions.length > 1 ? 'them' : 'it'} and land ${name}? The conversation is kept. [y/N] `)))
+      fail('Nothing was merged or stopped.');
+    for (const s of sessions) {
+      if (!run('claude', 'stop', s.id)) fail(`Couldn't stop ${label(s)}, so nothing was merged.`);
+    }
+    for (let n = 0; n < 50 && sessions.some((s) => s.pid && alive(s.pid)); n++) await new Promise((r) => setTimeout(r, 200));
+    // It may have been in the middle of something.
+    const changes = read('git', '-C', folder, 'status', '--short');
+    if (changes) fail(`Stopping it left changes in ${name} that aren't committed, so nothing was merged:\n${changes}`);
+  }
+  // A session that has gone can leave its lock behind.
+  const pid = lockPid();
+  if (pid && !alive(pid)) read('git', 'worktree', 'unlock', folder);
+}
+
+/** Anything but a yes is a no, including there being nobody to ask. */
+function confirm(question) {
+  return new Promise((done) => {
+    const lines = createInterface({ input: process.stdin, output: process.stdout });
+    lines.on('close', () => done(false));
+    lines.question(question, (answer) => {
+      done(/^y(es)?$/i.test(answer.trim()));
+      lines.close();
+    });
+  });
+}
