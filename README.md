@@ -1,6 +1,6 @@
-# Dev tools
+# Claude tools
 
-Small command line tools that work in any project. They need zsh and Node, and there's nothing to install.
+Small command line tools for working with [Claude Code](https://code.claude.com), in any project. They need zsh and Node, and there's nothing to install.
 
 Add this to `~/.zshrc`, after oh-my-zsh or whatever else sets up completion, with the path to your clone:
 
@@ -10,7 +10,7 @@ source <path to clone>/init.zsh
 
 Anything in `bin/` is then a command, and anything in `zsh/` is loaded into the shell. A program in `bin/` called `git-something` also works as `git something`.
 
-## Claude Code worktrees
+## Worktrees
 
 For any repo where Claude Code keeps worktrees in `.claude/worktrees/<name>`, on branches called `worktree-<name>`. The names complete with Tab.
 

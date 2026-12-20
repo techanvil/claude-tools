@@ -1,5 +1,5 @@
 {
-  "name": "dev-tools",
+  "name": "claude-tools",
   "private": true,
   "type": "module",
   "scripts": {
