@@ -1,0 +1,6 @@
+{
+  "name": "resume-worktree",
+  "version": "0.1.0",
+  "description": "Adds /resume-worktree, for getting to the session in a worktree from another session",
+  "author": { "name": "TechAnvil" }
+}

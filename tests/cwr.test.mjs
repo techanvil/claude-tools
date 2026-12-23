@@ -76,6 +76,14 @@ test('otherwise resumes the latest conversation, in the worktree', () => {
   assert.ok(resume().out.includes(`ran: --resume new in ${tree}`));
 });
 
+test('only says what it would run, with --print', () => {
+  conversation('talk', 1);
+  const print = () => JSON.parse(call(repo, process.execPath, RESUME, '--print', 'x').out);
+  assert.deepEqual(print(), { command: ['claude', '--resume', 'talk'], cwd: tree });
+  open({ id: 'new', cwd: tree, startedAt: 1 });
+  assert.deepEqual(print(), { command: ['claude', 'attach', 'new'], cwd: repo });
+});
+
 test('leaves a session that is already open in a terminal', () => {
   open({ sessionId: 'abc', name: 'typed', cwd: tree, kind: 'interactive' });
   conversation('abc', 1);

@@ -1,0 +1,6 @@
+{
+  "name": "techanvil-claude-tools",
+  "description": "Tools for working with Claude Code",
+  "owner": { "name": "TechAnvil" },
+  "plugins": [{ "name": "resume-worktree", "source": "./" }]
+}

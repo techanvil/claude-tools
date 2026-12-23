@@ -20,6 +20,18 @@ For any repo where Claude Code keeps worktrees in `.claude/worktrees/<name>`, on
 
 Land a worktree before deleting its session, because deleting a session (a second Ctrl+X in `claude agents`) can take the worktree and its branch with it.
 
+## Plugin
+
+This repo is also a Claude Code plugin, which adds `/resume-worktree <name>`: `cwr` from inside a session. The worktree's session takes over the terminal, and leaving it brings you back to the one you were in. The names complete with Tab, and with no name it lists the worktrees. It works in a terminal session, but not on Windows.
+
+To install it, at Claude's prompt:
+
+```
+/plugin install resume-worktree --marketplace techanvil/claude-tools
+```
+
+For it to follow your clone instead, give the path to the clone in place of `techanvil/claude-tools`.
+
 ## Tests
 
-`npm test` runs `git land` and `cwr` for real in throwaway repos, with a stand-in for the `claude` command.
+`npm test` runs `git land` and `cwr` for real in throwaway repos, with a stand-in for the `claude` command. `claude plugin test .` runs the plugin's own tests.
