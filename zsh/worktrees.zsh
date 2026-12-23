@@ -14,7 +14,7 @@ _worktree_names() {
 _cdw() {
   (( CURRENT == 2 )) && compadd -- ${(f)"$(_worktree_names)"}
 }
-compdef _cdw cdw
+compdef _cdw cdw cwr
 
 # Completes `git land <name>`. Git's completion finds this by its name.
 _git_land() {

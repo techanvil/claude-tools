@@ -1,0 +1,72 @@
+#!/usr/bin/env node
+// cwr <name> (Claude worktree resume): opens the latest Claude session from a worktree in .claude/worktrees/, wherever in the repo you are.
+// A background session is attached to, and any other is resumed in the worktree.
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, join, sep } from 'node:path';
+
+const read = (cmd, ...args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const fail = (message) => {
+  console.error(message);
+  process.exit(1);
+};
+const attempt = (f, otherwise) => {
+  try {
+    return f();
+  } catch {
+    return otherwise;
+  }
+};
+
+const name = process.argv[2];
+if (!name || process.argv.length > 3) fail('Usage: cwr <worktree name>');
+const main = attempt(() => read('git', 'worktree', 'list', '--porcelain').match(/^worktree (.*)/)[1]);
+if (!main) fail("This isn't a git repo.");
+const folder = join(main, '.claude/worktrees', name);
+if (!existsSync(folder)) fail(`There's no worktree called ${name}.`);
+
+const root = realpathSync(folder);
+const config = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
+const inside = (path) => path === root || path?.startsWith(root + sep);
+
+const session = openSession() ?? backgroundSession();
+if (session && !session.id) fail(`The Claude session "${session.name ?? session.sessionId}" is already open in ${name} in a terminal.`);
+if (session) {
+  console.log(`Opening "${session.name ?? session.id}".`);
+  become('claude', 'attach', session.id);
+}
+const conversation = latestConversation();
+if (!conversation) fail(`No Claude session was found for ${name}. To start one there: cdw ${name} && claude`);
+process.chdir(root); // Claude looks for conversations by the folder it's in.
+become('claude', '--resume', conversation);
+
+/** The latest session running in the worktree. Only a background one has an id to attach to. */
+function openSession() {
+  const all = attempt(() => JSON.parse(read('claude', 'agents', '--json')), []);
+  return all.filter((s) => inside(s.cwd)).sort((a, b) => b.startedAt - a.startedAt)[0];
+}
+
+/** The latest background session to have used the worktree. Once one has exited, `claude agents` no longer says where it was. */
+function backgroundSession() {
+  const jobs = join(config, 'jobs');
+  return attempt(() => readdirSync(jobs), [])
+    .map((id) => ({ id, ...attempt(() => JSON.parse(readFileSync(join(jobs, id, 'state.json'), 'utf8'))) }))
+    .filter((s) => inside(s.worktreePath))
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+}
+
+/** The id of the latest conversation saved for the worktree, which Claude files under its path. */
+function latestConversation() {
+  const saved = join(config, 'projects', root.replace(/[^a-zA-Z0-9]/g, '-'));
+  const [latest] = attempt(() => readdirSync(saved), [])
+    .filter((file) => file.endsWith('.jsonl'))
+    .map((file) => ({ file, time: statSync(join(saved, file)).mtimeMs }))
+    .sort((a, b) => b.time - a.time);
+  return latest && basename(latest.file, '.jsonl');
+}
+
+/** Turns into another command, so that Claude has the terminal to itself and Ctrl+Z works. */
+function become(...command) {
+  process.execve('/bin/sh', ['sh', '-c', 'exec "$@"', 'sh', ...command], process.env);
+}
