@@ -21,16 +21,12 @@ if (!name) fail('Usage: git land <worktree name>');
 if (resolve(read('git', 'rev-parse', '--git-dir')) !== resolve(read('git', 'rev-parse', '--git-common-dir')))
   fail('This is a worktree. Go to the main checkout first (cdw), then land it from there.');
 
-const branch = `worktree-${name}`;
 const folder = `.claude/worktrees/${name}`;
-if (!works('git', 'rev-parse', '--verify', `refs/heads/${branch}`))
-  fail(
-    `There's no branch called ${branch}. If it was deleted along with its session, what was committed\n` +
-      'can usually still be found with: git fsck --no-reflogs --lost-found',
-  );
-
 // The folder can be gone already, if its session was deleted, with the branch still to merge.
 const hasFolder = existsSync(folder);
+const branch = hasFolder ? checkedOut() : leftBehind();
+console.log(`Landing ${branch}.`);
+
 if (hasFolder) {
   const changes = read('git', '-C', folder, 'status', '--short');
   if (changes) fail(`${name} has changes that aren't committed, so nothing was merged:\n${changes}`);
@@ -43,6 +39,27 @@ if (!run('git', 'merge', branch)) fail(`The merge didn't finish, so ${name} has 
 if (hasFolder && !run('git', 'worktree', 'remove', folder)) fail(`${branch} is merged, but its folder is still there.`);
 if (!run('git', 'branch', '-d', branch)) process.exit(1);
 console.log(`Landed ${name}.`);
+
+/** The branch in the worktree, which needn't be called after it: only Claude Code's own are sure to be. */
+function checkedOut() {
+  // In an ordinary folder, git would answer for the main checkout.
+  if (!works('git', '-C', folder, 'rev-parse') || realpathSync(read('git', '-C', folder, 'rev-parse', '--show-toplevel')) !== realpathSync(folder))
+    fail(`${folder} isn't a worktree, so nothing was merged.`);
+  return read('git', '-C', folder, 'branch', '--show-current') || fail(`${name} has no branch checked out, so nothing was merged.`);
+}
+
+/** The branch of a worktree whose folder has gone, going by the name Claude Code would have given it. */
+function leftBehind() {
+  const exists = (b) => works('git', 'rev-parse', '--verify', `refs/heads/${b}`);
+  const usual = `worktree-${name}`;
+  if (exists(usual)) return usual;
+  // Could be anything, so that's for the user to say.
+  if (exists(name)) fail(`There's no worktree called ${name}, but there is a branch. If that's what you want: git merge ${name}`);
+  fail(
+    `There's no worktree called ${name}, and no branch called ${usual}. If it was deleted along with its session,\n` +
+      'what was committed can usually still be found with: git fsck --no-reflogs --lost-found',
+  );
+}
 
 /** Why the worktree is locked, or null if it isn't. */
 function lockReason() {

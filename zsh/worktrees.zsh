@@ -16,8 +16,16 @@ _cdw() {
 }
 compdef _cdw cdw cwr
 
+_landable() {
+  {
+    _worktree_names
+    # Leaving out any that are checked out, as those go by their folder.
+    git for-each-ref --format='%(if)%(worktreepath)%(then)%(else)%(refname:lstrip=2)%(end)' 'refs/heads/worktree-*' | sed -n 's/^worktree-//p'
+  } | sort -u
+}
+
 # Completes `git land <name>`. Git's completion finds this by its name.
 _git_land() {
-  # By branch, because one can outlive its folder and still need landing.
-  __gitcomp_nl "$(git for-each-ref --format='%(refname:lstrip=2)' 'refs/heads/worktree-*' | sed 's/^worktree-//')"
+  # By folder, whatever its branch is called, and by branch, because one can outlive its folder and still need landing.
+  __gitcomp_nl "$(_landable)"
 }

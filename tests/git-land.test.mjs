@@ -122,6 +122,46 @@ test('lands a branch whose folder has gone', () => {
   assert.equal(merged() && gone(), true);
 });
 
+test('lands whatever branch is in the folder, and only that one', () => {
+  const other = join(repo, '.claude/worktrees/other');
+  git(repo, 'worktree', 'add', '-qb', 'worktree-other', other);
+  git(tree, 'branch', '-m', 'feature/plain');
+  git(repo, 'branch', 'worktree-x'); // Named as if it were the one, but isn't.
+  const { status, out } = land();
+  assert.equal(status, 0);
+  assert.ok(out.includes('Landing feature/plain'));
+  assert.equal(merged() && !existsSync(tree), true);
+  assert.equal(git(repo, 'branch', '--format=%(refname:lstrip=2)'), 'main\nworktree-other\nworktree-x');
+  assert.equal(existsSync(other), true);
+});
+
+test('merges nothing if there is no branch in the folder, or it is not a worktree', () => {
+  git(tree, 'checkout', '-q', '--detach');
+  assert.ok(land().out.includes('no branch checked out'));
+  mkdirSync(join(repo, '.claude/worktrees/plain'));
+  assert.ok(land('plain').out.includes("isn't a worktree"));
+  assert.equal(merged() || gone(), false);
+});
+
+test('only suggests a branch without the usual name, once the folder has gone', () => {
+  git(tree, 'branch', '-m', 'x');
+  git(repo, 'worktree', 'remove', tree);
+  const { status, out } = land();
+  assert.equal(status, 1);
+  assert.ok(out.includes('git merge x'));
+  assert.equal(merged(), false);
+});
+
+test('completes every worktree by its folder, and branches whose folder has gone', { skip: spawnSync('zsh', ['-c', '']).status !== 0 }, () => {
+  git(tree, 'branch', '-m', 'plain');
+  git(repo, 'worktree', 'add', '-qb', 'worktree-usual', join(repo, '.claude/worktrees/usual'));
+  git(repo, 'worktree', 'add', '-qb', 'worktree-misnamed', join(repo, '.claude/worktrees/y'));
+  git(repo, 'branch', 'worktree-orphan');
+  const script = `compdef() :; __gitcomp_nl() print -r -- "$1"; source '${resolve(import.meta.dirname, '../zsh/worktrees.zsh')}'; _git_land`;
+  const out = execFileSync('zsh', ['-fc', script], { cwd: repo, env, encoding: 'utf8' });
+  assert.deepEqual(out.trim().split('\n'), ['orphan', 'usual', 'x', 'y']);
+});
+
 test('keeps the worktree when the merge conflicts', () => {
   writeFileSync(join(repo, 'new.txt'), 'different');
   git(repo, 'add', '.');
